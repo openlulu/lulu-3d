@@ -64,6 +64,12 @@ for node in g["nodes"]:
     q = m["primitives"][0]
     at = q["attributes"]
     v = read(at["POSITION"])
+    normal = read(at["NORMAL"])
+    state = float(sys.argv[5]) if len(sys.argv) > 5 else 0
+    if state and "targets" in q:
+        target = q["targets"][int(np.ceil(state)) - 1]
+        v = v + min(state, 1) * read(target["POSITION"])
+        normal = normal + min(state, 1) * read(target["NORMAL"])
     f = read(q["indices"])
     c = np.array(
         g["materials"][q["material"]]["pbrMetallicRoughness"]["baseColorFactor"][:3]
@@ -86,7 +92,7 @@ for node in g["nodes"]:
     p["vertex_positions"] = (
         ((v * scale) @ R.T + node.get("translation", [0, 0, 0])).astype("f").ravel()
     )
-    p["vertex_normals"] = ((read(at["NORMAL"]) / scale) @ R.T).astype("f").ravel()
+    p["vertex_normals"] = ((normal / scale) @ R.T).astype("f").ravel()
     p["faces"] = f.astype("uint32").ravel()
     p.update()
     scene[node["name"]] = mesh

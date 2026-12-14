@@ -46,12 +46,17 @@ def rgb(c):
     return (np.array(list(bytes.fromhex(c))) / 255) ** 2.2
 
 
-def add(name, v, f, c):
+def normals(v, f):
     n = np.zeros_like(v)
     a, d, e = v[f].transpose(1, 0, 2)
     for j in f.T:
         np.add.at(n, j, np.cross(d - a, e - a))
     n /= np.linalg.norm(n, axis=1)[:, None]
+    return n
+
+
+def add(name, v, f, c):
+    n = normals(v, f)
     k = len(g["nodes"])
     at = dict(POSITION=acc(v), NORMAL=acc(n))
     if callable(c):
@@ -93,7 +98,7 @@ def sculpt(name, lo, hi, h, fn, c):
     add(name, (v * h + lo).astype("f"), f, c)
 
 
-gold = "ffd26a"
+gold = "ffd56a"
 from scipy.interpolate import CubicSpline
 
 # 横截面按高度分别拟合半宽、前缘和后缘，避免球形口鼻与脸颊拼接。
@@ -107,10 +112,10 @@ profile = np.array(
         [-0.378, 1.023, 1.19, -0.731],
         [-0.18, 1.08, 1.219, -0.829],
         [0, 1.067, 1.174, -0.865],
-        [0.16, 1.012, 1.044, -0.856],
-        [0.28, 0.944, 0.914, -0.83],
-        [0.42, 0.846, 0.831, -0.767],
-        [0.55, 0.748, 0.745, -0.68],
+        [0.16, 1.014, 1.068, -0.856],
+        [0.28, 0.953, 0.942, -0.83],
+        [0.42, 0.864, 0.847, -0.767],
+        [0.55, 0.756, 0.749, -0.68],
         [0.685, 0.587, 0.577, -0.539],
         [0.782, 0.377, 0.381, -0.356],
         [0.828, 0.171, 0.177, -0.17],
@@ -141,9 +146,9 @@ def surface(x, y):
 
 
 def paint(x, y, z):
-    h = np.hypot(x / 0.903, (y - 2.053) / 0.582)
-    t = (1 / (1 + np.exp(20 * (h - 1))) * np.clip((z - 0.27) * 2.1, 0, 1))[:, None]
-    return rgb(gold) * (1 - t) + rgb("ff9320") * t
+    h = np.hypot(x / 0.921, (y - 2.063) / 0.57)
+    t = (1 / (1 + np.exp(24 * (h - 1))) * np.clip((z - 0.27) * 2.1, 0, 1))[:, None]
+    return rgb(gold) * (1 - t) + rgb("ff9617") * t
 
 
 def head():
@@ -191,7 +196,12 @@ def oval(name, x, y, z, a, d, e, c, angle=0, depth=None):
     B = np.sin(angle)
     X, Y = x + A * X + B * Y, y - B * X + A * Y
     if name in ("mouth", "teeth"):
-        Y += 0.91 * X**2
+        Y += 0.71 * X**2 + 0.005 * np.sin(35 * X)
+    if name.startswith("eye"):
+        cap = 2.777 - 1.8 * (abs(X) - 0.415) ** 2
+        Y = Y - 0.93 * np.maximum(Y - cap, 0)
+    if name in ("smile", "tooth"):
+        Y += 0.70 * X**2
     Z = z + Z + (0 if depth is None else depth(X, Y))
     v = np.stack([X, Y, Z], -1).reshape(-1, 3)
     i = np.arange(t.size).reshape(t.shape)
@@ -206,7 +216,56 @@ def oval(name, x, y, z, a, d, e, c, angle=0, depth=None):
     )
     f = f[(np.diff(np.sort(f), axis=1) != 0).all(1)]
     ids, f = np.unique(f.ravel(), return_inverse=True)
-    add(name, v[ids].astype("f"), f.reshape(-1, 3), c)
+    v = v[ids].astype("f")
+    f = f.reshape(-1, 3)
+    if name.startswith("eye") or name in ("mouth", "smile", "tooth"):
+        # 每个表情在头部曲面上重新计算深度，保留眼睑下方的虹膜弧线。
+        def pose(level):
+            X, Y, Z = v.T.copy()
+            gap = Z - surface(X, Y)
+            if name.startswith("eye"):
+                if level == 1:
+                    if "spark" in name:
+                        Y -= 0.068
+                    else:
+                        Y -= 0.94 * np.maximum(
+                            Y - (2.679 - 0.74 * (abs(X) - 0.415) ** 2), 0
+                        )
+                elif level == 2:
+                    Y += 0.013
+            elif name == "mouth":
+                if level:
+                    gap -= 0.006
+            else:
+                if level == 0:
+                    Y = (
+                        1.818
+                        + 0.71 * X**2
+                        + 0.005 * np.sin(35 * X)
+                        + 0.047 * (Y - 1.865 - 0.7 * X**2)
+                    )
+                    gap = 0.12 * gap - (0.008 if name == "tooth" else 0.002)
+                if level == 1:
+                    X *= 0.72
+                    Y = 1.856 + 0.55 * (Y - 1.865)
+            return np.stack((X, Y, surface(X, Y) + gap), 1).astype("f")
+
+        rest = pose(0)
+        add(name, rest, f, c)
+        mesh = g["meshes"][-1]
+        mesh.update(weights=[0.0, 0.0], extras=dict(targetNames=["Squint", "Smile"]))
+        targets = []
+        for level in (1, 2):
+            final = pose(level)
+            targets.append(
+                dict(
+                    POSITION=acc(final - rest),
+                    NORMAL=acc(normals(final, f) - normals(rest, f)),
+                )
+            )
+        mesh["primitives"][0]["targets"] = targets
+    else:
+        add(name, v, f, c)
 
 
 for s in [-1, 1]:
@@ -214,23 +273,23 @@ for s in [-1, 1]:
     def side(n, x, *args, **kw):
         oval(n + str(s), s * x, *args, **kw)
 
-    side("ear", 0.791, 2.87, -0.075, 0.139, 0.227, 0.089, gold, s * 0.61)
-    side("inner", 0.811, 2.897, -0.012, 0.084, 0.141, 0.029, "ffc258", s * 0.61)
+    side("ear", 0.784, 2.86, -0.055, 0.132, 0.202, 0.089, gold, s * 0.61)
+    side("inner", 0.804, 2.883, 0.007, 0.079, 0.119, 0.029, "ffc258", s * 0.61)
 
     def eye(n, x, y, z, a, d, e, c):
         side("eye" + n, x, y, z, a, d, e, c, depth=surface)
 
-    eye("white", 0.432, 2.688, 0.001, 0.14, 0.127, 0.012, "fff4fa")
-    eye("iris", 0.423, 2.685, 0.011, 0.117, 0.115, 0.008, "6878a6")
-    eye("pupil", 0.417, 2.687, 0.019, 0.089, 0.088, 0.005, "100e19")
-    eye("spark", 0.417 + s * 0.037, 2.722, 0.025, 0.022, 0.022, 0.002, "ffffff")
+    eye("white", 0.415, 2.678, 0.001, 0.14, 0.127, 0.012, "fff4fa")
+    eye("iris", 0.408, 2.675, 0.011, 0.117, 0.115, 0.008, "6878a6")
+    eye("pupil", 0.401, 2.685, 0.019, 0.089, 0.088, 0.005, "100e19")
+    eye("spark", 0.401 + s * 0.037, 2.72, 0.025, 0.019, 0.019, 0.002, "ffffff")
     sculpt(
         "foot" + str(s),
-        [s * 0.48 - 0.31, -0.08, -0.32],
-        [s * 0.48 + 0.31, 0.56, 0.48],
+        [s * 0.564 - 0.31, -0.08, -0.32],
+        [s * 0.564 + 0.31, 0.56, 0.564],
         0.014,
         lambda x, y, z: ell(
-            x - s * 0.48, y - 0.207, z - 0.069, 0.243, 0.207, 0.311, 3.1
+            x - s * 0.564, y - 0.184, z - 0.069, 0.247, 0.184, 0.316, 2.85
         ),
         gold,
     )
@@ -238,28 +297,28 @@ for s in [-1, 1]:
     def arm(x, y, z):
         x = x * s
         w = ell(
-            x - 0.811 + 0.28 * (y - 1.16) + 1.54 * np.maximum(y - 1.17, 0) ** 2,
+            x - 0.839 + 0.28 * (y - 1.16) + 1.54 * np.maximum(y - 1.17, 0) ** 2,
             y - 1.182,
             z - 0.046 + 0.22 * (y - 1.16),
-            0.161,
+            0.179,
             0.386,
             0.178,
         )
-        w = mix(w, ell(x - 0.89, y - 0.914, z - 0.127, 0.155, 0.17, 0.172), 0.062)
+        w = mix(w, ell(x - 0.918, y - 0.914, z - 0.127, 0.155, 0.17, 0.172), 0.062)
         for j in range(-1, 2):
             w = mix(
                 w,
                 ell(
-                    x - 0.906,
-                    y - 0.815 - 0.022 * j * j,
-                    z - 0.123 - 0.098 * j,
-                    0.103,
-                    0.119,
+                    x - 0.927,
+                    y - 0.798 - 0.024 * j * j,
+                    z - 0.151 - 0.107 * j,
+                    0.112,
+                    0.114,
                     0.062,
                 ),
-                0.025,
+                0.018,
             )
-        return mix(w, ell(x - 0.845, y - 0.95, z - 0.266, 0.083, 0.113, 0.088), 0.036)
+        return mix(w, ell(x - 0.859, y - 0.937, z - 0.284, 0.094, 0.113, 0.088), 0.036)
 
     sculpt(
         "arm" + str(s),
@@ -269,9 +328,11 @@ for s in [-1, 1]:
         arm,
         gold,
     )
-oval("mandarin", 0, 3.237, 0.006, 0.285, 0.197, 0.254, "ff9233")
-oval("stem", 0.008, 3.44, 0, 0.033, 0.068, 0.02, "847339", 0.15)
-oval("mouth", 0, 1.843, 0.003, 0.164, 0.011, 0.005, "b85a22", depth=surface)
+oval("mandarin", 0, 3.229, 0.006, 0.289, 0.181, 0.254, "ff9233")
+oval("stem", 0.008, 3.438, 0, 0.029, 0.071, 0.026, "749343", 0.22)
+oval("mouth", 0, 1.818, 0.002, 0.18, 0.008, 0.003, "c56a20", depth=surface)
+oval("smile", 0, 1.865, 0.003, 0.205, 0.084, 0.008, "3a161d", depth=surface)
+oval("tooth", 0, 1.922, 0.013, 0.137, 0.022, 0.004, "fff7ee", depth=surface)
 sculpt(
     "belly",
     [-0.96, 0.1, -0.75],
@@ -281,9 +342,9 @@ sculpt(
         x / (1 - 0.31 * (y - 1.1)),
         y - 1.137,
         (z + 0.038) / (1 - 0.26 * (y - 1.1)),
-        0.751,
+        0.801,
         0.695,
-        0.591,
+        0.613,
     ),
     gold,
 )
@@ -291,9 +352,15 @@ sculpt(
 
 def shorts(x, y, z):
     z = z + 0.035
-    base = ell(x, y - 0.675, z, 0.876, 0.304, 0.665, 2.72)
-    leg = ell(abs(x) - 0.531, y - 0.49, z, 0.326, 0.273, 0.492, 3.42)
-    return -mix(-mix(base, leg, 0.081), 0.826 - y, 0.052)
+    base = ell(x, y - 0.675, z, 0.921, 0.321, 0.678, 2.6)
+    leg = ell(
+        abs(x) - 0.56, y - 0.465 + 0.10 * (abs(x) - 0.554), z, 0.344, 0.282, 0.522, 3.12
+    )
+    u = np.clip((0.815 - y) / 0.218, 0, 1)
+    d = np.hypot(abs(x) - (0.543 + 0.164 * u + 0.089 * u**2), y - (0.815 - 0.218 * u))
+    welt = 0.007 * np.exp(-((d / 0.016) ** 2)) * np.clip(z * 6, 0, 1)
+    cuff = 0.005 * np.exp(-(((y - 0.249 + 0.10 * (abs(x) - 0.554)) / 0.013) ** 2))
+    return -mix(-mix(base, leg, 0.098), 0.826 - y, 0.052) + welt + cuff
 
 
 def cotton(x, y, z):
@@ -304,23 +371,58 @@ def cotton(x, y, z):
     return rgb("df7946") * (1 - 0.22 * line[:, None])
 
 
-sculpt("shorts", [-0.97, 0.14, -0.8], [0.97, 0.9, 0.8], 0.011, shorts, cotton)
+sculpt("shorts", [-0.97, 0.09, -0.8], [0.97, 0.9, 0.8], 0.014, shorts, cotton)
 sculpt(
     "waist",
     [-0.95, 0.68, -0.78],
     [0.95, 0.96, 0.78],
     0.012,
     lambda x, y, z: ell(
-        (abs(x / 0.823) ** 2.72 + abs((z + 0.035) / 0.624) ** 2.72) ** (1 / 2.72)
-        - 0.978,
+        (abs(x / 0.877) ** 2.6 + abs((z + 0.035) / 0.646) ** 2.6) ** (1 / 2.6) - 0.978,
         y - 0.815,
         0,
-        0.038,
-        0.033,
+        0.028,
+        0.022,
         1,
     ),
     "d7713f",
 )
+
+
+# 一条可定位的表情轨道，0 秒自然，1 秒半眯，2 秒露齿笑。
+def scalar(values):
+    data = np.array(values, dtype="<f4")
+    k = len(g["accessors"])
+    g["accessors"].append(
+        dict(
+            bufferView=k,
+            componentType=5126,
+            count=len(data),
+            type="SCALAR",
+            min=[min(values)],
+            max=[max(values)],
+        )
+    )
+    g["bufferViews"].append(dict(buffer=0, byteOffset=len(b), byteLength=data.nbytes))
+    b.extend(data.tobytes())
+    return k
+
+
+sampler = dict(
+    input=scalar([0, 0.25, 0.85, 1.15, 1.85, 2.15, 2.75, 3]),
+    output=scalar([0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0]),
+)
+g["animations"] = [
+    dict(
+        name="Expressions",
+        samplers=[sampler],
+        channels=[
+            dict(sampler=0, target=dict(node=i, path="weights"))
+            for i, m in enumerate(g["meshes"])
+            if "weights" in m
+        ],
+    )
+]
 g["buffers"][0]["byteLength"] = len(b)
 j = json.dumps(g).encode()
 j += b" " * (-len(j) % 4)
