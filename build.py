@@ -1,63 +1,332 @@
-"""运行 python3 build.py，依赖 numpy、Node.js 和 Sculta 0.4.7。"""
-import numpy as np,struct,json,subprocess,pathlib
-parts=[]
-def ball(n,x,y,z,a,b,c,col='ffda73',r=0,N=40):
- rgb=','.join('%.4f'%(i/255) for i in bytes.fromhex(col))
- parts.append(f'{n} = sphere(1,segs={N},rings={N//2}) | scale({a},{b},{c}) | rot(0,{r},0) | move({x},{y},{z}) | color({rgb}) | smooth()')
-ball('head',0,0,2.23,1,.837,.91,N=96)
-ball('body',0,.055,1.12,.68,.54,.91,N=72)
-ball('shorts',0,.05,.61,.722,.575,.412,'df7848',N=80)
-ball('band',0,.05,.807,.662,.527,.085,'cf693c',N=64)
-ball('orange',0,0,3.242,.207,.192,.151,'ff9833',N=56)
-ball('stem',.01,0,3.414,.018,.018,.057,'74823b',13)
-ball('leaf',.078,0,3.447,.085,.036,.022,'92b647',-19)
-for i,s in enumerate([-1,1]):
- def side(n,x,*a,**kw):ball(n+str(i),s*x,*a,**kw)
- side('ear',.788,.002,2.829,.145,.096,.206,r=s*41)
- side('earInner',.806,-.08,2.853,.08,.024,.125,'f7b553',s*41)
- side('white',.36,-.723,2.667,.121,.092,.115,'fff8ff')
- side('iris',.351,-.789,2.671,.1,.057,.1,'4a3651')
- side('pupil',.349,-.818,2.675,.082,.039,.086,'1a1425')
- side('glint',.35-.033*s,-.855,2.715,.022,.011,.023,'ffffff',N=20)
- side('light',.35+.035*s,-.854,2.65,.01,.007,.01,'ffeddf',N=16)
- side('leg',.365,.031,.297,.22,.225,.246)
- side('cuff',.363,.044,.419,.316,.408,.186,'df7848')
- side('foot',.373,-.054,.151,.245,.302,.151)
- side('arm',.676,0,1.188,.163,.179,.402,r=-s*17)
- side('palm',.772,-.025,.929,.155,.174,.165)
- side('thumb',.74,-.155,.974,.074,.088,.092)
- for j in range(3):side('digit'+str(j),.78,.081-.102*j,.825+.016*abs(j-1),.076,.063,.093,N=24)
-parts.append('smile = tube(['+','.join('(%f,%f,%f)'%(x,-1.126-0.62*x*x,1.882+1.65*x*x) for x in np.linspace(-.122,.122,19))+'],r=0.015) | color(0.23,0.09,0.055) | smooth()')
-src='\n'.join(parts)+'\n'
-pathlib.Path('lulu.sculta').write_text(src)
-subprocess.run(['npx','-y','sculta-3d@0.4.7','eval','--scene','--strict','--out','lulu.glb'],input=src,text=True,check=True)
-p=pathlib.Path('lulu.glb');raw=p.read_bytes();end=20+struct.unpack_from('<I',raw,12)[0];g=json.loads(raw[20:end]);b=bytearray(raw[end+8:])
-def read(k):
- a=g['accessors'][k];v=g['bufferViews'][a['bufferView']]
- return np.frombuffer(b,dtype={5126:'<f4',5123:'<u2',5125:'<u4'}[a['componentType']],count=a['count']*(3 if a['type']=='VEC3' else 1),offset=v.get('byteOffset',0)).reshape(-1,3)
-for m in g['meshes']:
- q=m['primitives'][0];at=q['attributes'];a=g['accessors'][at['POSITION']];v=read(at['POSITION']);x,y,z=v.T
- mat=g['materials'][q['material']]['pbrMetallicRoughness']
- mat['roughnessFactor']=.23 if m['name'].startswith(('iris','pupil')) else .81
- if m['name'] not in ['head','shorts','body']:continue
- if m['name']=='head':
-  x*=1-.105*(y-2.23)
-  h=(x/.79)**2+((y-2.045)/.56)**2
-  front=np.clip(z*3,0,1)
-  z+=front*(.32*np.exp(-.72*h**2)+.036*np.exp(-h))
-  t=(front/(1+np.exp(7*(h-1))))[:,None]
-  colors=(1-t)+t*np.array([1,.445,.128])
- elif m['name']=='body':x*=1-.22*(y-1.12);z[:]=.055+(z-.055)*(1-.19*(y-1.12))
- else:x*=1+.32*(y-.61);z[:]=.05+(z-.05)*(1+.32*(y-.61))
- a.update(min=v.min(0).tolist(),max=v.max(0).tolist())
- f=read(q['indices']);u,w,k=v[f].transpose(1,0,2);norm=np.zeros_like(v)
- for col in f.T:np.add.at(norm,col,np.cross(w-u,k-u))
- read(at['NORMAL'])[:]=norm/np.maximum(1e-12,np.linalg.norm(norm,axis=1)[:,None])
- if m['name']=='head':
-  data=colors.astype('<f4').tobytes();offset=len(b);del x,y,z,v
-  b=b+data
-  at['COLOR_0']=len(g['accessors']);g['accessors'].append(dict(bufferView=len(g['bufferViews']),componentType=5126,count=len(colors),type='VEC3'))
-  g['bufferViews'].append(dict(buffer=0,byteOffset=offset,byteLength=len(data),target=34962))
-g['buffers'][0]['byteLength']=len(b)
-j=json.dumps(g).encode();j+=b' '*(-len(j)%4)
-p.write_bytes(struct.pack('<4sIII4s',b'glTF',2,len(j)+len(b)+28,len(j),b'JSON')+j+struct.pack('<I4s',len(b),b'BIN\0')+b)
+"""在项目目录运行，依赖 numpy、scikit-image。坐标 Y 向上，Z 向前。"""
+
+import numpy as np, struct, json, pathlib
+from skimage.measure import marching_cubes
+
+p = pathlib.Path("lulu.glb")
+g = dict(
+    asset=dict(version="2.0"),
+    scene=0,
+    scenes=[dict(nodes=[])],
+    nodes=[],
+    meshes=[],
+    accessors=[],
+    bufferViews=[],
+    materials=[],
+    buffers=[{}],
+)
+b = bytearray()
+
+
+def acc(v, index=False):
+    data = v.astype("<u4" if index else "<f4").tobytes()
+    k = len(g["accessors"])
+    g["accessors"].append(
+        dict(
+            bufferView=k,
+            componentType=5125 if index else 5126,
+            count=v.size if index else len(v),
+            type="SCALAR" if index else "VEC3",
+            **({} if index else dict(min=v.min(0).tolist(), max=v.max(0).tolist())),
+        )
+    )
+    g["bufferViews"].append(
+        dict(
+            buffer=0,
+            byteOffset=len(b),
+            byteLength=len(data),
+            target=34963 if index else 34962,
+        )
+    )
+    b.extend(data)
+    return k
+
+
+def rgb(c):
+    return (np.array(list(bytes.fromhex(c))) / 255) ** 2.2
+
+
+def add(name, v, f, c):
+    n = np.zeros_like(v)
+    a, d, e = v[f].transpose(1, 0, 2)
+    for j in f.T:
+        np.add.at(n, j, np.cross(d - a, e - a))
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    k = len(g["nodes"])
+    at = dict(POSITION=acc(v), NORMAL=acc(n))
+    if callable(c):
+        at["COLOR_0"] = acc(c(*v.T))
+        c = "ffffff"
+    g["materials"].append(
+        dict(
+            name=name,
+            pbrMetallicRoughness=dict(
+                baseColorFactor=[*rgb(c), 1],
+                metallicFactor=0,
+                roughnessFactor=0.27 if "eye" in name else 0.79,
+            ),
+        )
+    )
+    g["scenes"][0]["nodes"].append(k)
+    g["nodes"].append(dict(name=name, mesh=k))
+    g["meshes"].append(
+        dict(
+            name=name,
+            primitives=[dict(attributes=at, indices=acc(f, True), material=k)],
+        )
+    )
+
+
+def mix(a, b, k):
+    return np.minimum(a, b) - np.maximum(k - abs(a - b), 0) ** 2 / (4 * k)
+
+
+def ell(x, y, z, a, b, c, r=2):
+    return ((abs(x / a) ** r + abs(y / b) ** r + abs(z / c) ** r) ** (1 / r) - 1) * min(
+        a, b, c
+    )
+
+
+def sculpt(name, lo, hi, h, fn, c):
+    xyz = np.ogrid[tuple(slice(a, d, h) for a, d in zip(lo, hi))]
+    v, f, _, _ = marching_cubes(fn(*xyz), 0, allow_degenerate=False)
+    add(name, (v * h + lo).astype("f"), f, c)
+
+
+gold = "ffd26a"
+from scipy.interpolate import CubicSpline
+
+# 横截面按高度分别拟合半宽、前缘和后缘，避免球形口鼻与脸颊拼接。
+profile = np.array(
+    [
+        [-0.83, 0.001, 0.31, 0.31],
+        [-0.819, 0.203, 0.512, 0.105],
+        [-0.781, 0.428, 0.72, -0.143],
+        [-0.692, 0.683, 0.926, -0.39],
+        [-0.56, 0.879, 1.082, -0.574],
+        [-0.378, 1.023, 1.19, -0.731],
+        [-0.18, 1.08, 1.219, -0.829],
+        [0, 1.067, 1.174, -0.865],
+        [0.16, 1.012, 1.044, -0.856],
+        [0.28, 0.944, 0.914, -0.83],
+        [0.42, 0.846, 0.831, -0.767],
+        [0.55, 0.748, 0.745, -0.68],
+        [0.685, 0.587, 0.577, -0.539],
+        [0.782, 0.377, 0.381, -0.356],
+        [0.828, 0.171, 0.177, -0.17],
+        [0.84, 0.001, 0, 0],
+    ]
+)
+height = 2.273
+sections = CubicSpline(np.arcsin((profile[:, 0] - 0.005) / 0.835), profile[:, 1:])
+
+
+def section(y):
+    return np.moveaxis(
+        sections(np.arcsin(np.clip((y - height - 0.005) / 0.835, -1, 1))), -1, 0
+    )
+
+
+def relief(x, y, t):
+    w, front, back = section(y)
+    socket = np.exp(-(((abs(x) - 0.43) / 0.166) ** 2) - ((y - 2.689) / 0.158) ** 2)
+    return (
+        (front + back) / 2 + (front - back) / 2 * t - 0.024 * socket * np.maximum(t, 0)
+    )
+
+
+def surface(x, y):
+    w, _, _ = section(y)
+    return relief(x, y, np.sqrt(np.maximum(0, 1 - (x / w) ** 2)))
+
+
+def paint(x, y, z):
+    h = np.hypot(x / 0.903, (y - 2.053) / 0.582)
+    t = (1 / (1 + np.exp(20 * (h - 1))) * np.clip((z - 0.27) * 2.1, 0, 1))[:, None]
+    return rgb(gold) * (1 - t) + rgb("ff9320") * t
+
+
+def head():
+    q, t = np.mgrid[-np.pi / 2 : np.pi / 2 : 145j, 0 : np.pi * 2 : 225j]
+    q, t = q[1:-1, :-1], t[1:-1, :-1]
+    y = height + 0.005 + 0.835 * np.sin(q)
+    x = section(y)[0] * np.sin(t)
+    z = relief(x, y, np.cos(t))
+    v = np.vstack(
+        (
+            np.stack([x, y, z], -1).reshape(-1, 3),
+            [0, height - 0.83, 0.31],
+            [0, height + 0.84, 0],
+        )
+    ).astype("f")
+    i = np.arange(t.size).reshape(t.shape)
+    j = np.roll(i, -1, 1)
+    f = (
+        np.array([[i[:-1], j[:-1], i[1:]], [j[:-1], j[1:], i[1:]]])
+        .reshape(2, 3, -1)
+        .transpose(0, 2, 1)
+        .reshape(-1, 3)
+    )
+    f = np.vstack(
+        [
+            f,
+            np.stack([j[0], i[0], i[0] * 0 + t.size], 1),
+            np.stack([i[-1], j[-1], i[-1] * 0 + t.size + 1], 1),
+        ]
+    )
+    add("Lulu", v, f, paint)
+
+
+head()
+
+
+def oval(name, x, y, z, a, d, e, c, angle=0, depth=None):
+    t, q = np.mgrid[0 : np.pi : 29j, 0 : 2 * np.pi : 64j]
+    q = q[:, :-1]
+    t = t[:, :-1]
+    X = a * np.sin(t) * np.cos(q)
+    Y = d * np.cos(t)
+    Z = e * np.sin(t) * np.sin(q)
+    A = np.cos(angle)
+    B = np.sin(angle)
+    X, Y = x + A * X + B * Y, y - B * X + A * Y
+    if name in ("mouth", "teeth"):
+        Y += 0.91 * X**2
+    Z = z + Z + (0 if depth is None else depth(X, Y))
+    v = np.stack([X, Y, Z], -1).reshape(-1, 3)
+    i = np.arange(t.size).reshape(t.shape)
+    i[0] = 0
+    i[-1] = i[-1, 0]
+    j = np.roll(i, -1, 1)
+    f = (
+        np.array([[i[:-1], i[1:], j[:-1]], [i[1:], j[1:], j[:-1]]])
+        .reshape(2, 3, -1)
+        .transpose(0, 2, 1)
+        .reshape(-1, 3)[:, ::-1]
+    )
+    f = f[(np.diff(np.sort(f), axis=1) != 0).all(1)]
+    ids, f = np.unique(f.ravel(), return_inverse=True)
+    add(name, v[ids].astype("f"), f.reshape(-1, 3), c)
+
+
+for s in [-1, 1]:
+
+    def side(n, x, *args, **kw):
+        oval(n + str(s), s * x, *args, **kw)
+
+    side("ear", 0.791, 2.87, -0.075, 0.139, 0.227, 0.089, gold, s * 0.61)
+    side("inner", 0.811, 2.897, -0.012, 0.084, 0.141, 0.029, "ffc258", s * 0.61)
+
+    def eye(n, x, y, z, a, d, e, c):
+        side("eye" + n, x, y, z, a, d, e, c, depth=surface)
+
+    eye("white", 0.432, 2.688, 0.001, 0.14, 0.127, 0.012, "fff4fa")
+    eye("iris", 0.423, 2.685, 0.011, 0.117, 0.115, 0.008, "6878a6")
+    eye("pupil", 0.417, 2.687, 0.019, 0.089, 0.088, 0.005, "100e19")
+    eye("spark", 0.417 + s * 0.037, 2.722, 0.025, 0.022, 0.022, 0.002, "ffffff")
+    sculpt(
+        "foot" + str(s),
+        [s * 0.48 - 0.31, -0.08, -0.32],
+        [s * 0.48 + 0.31, 0.56, 0.48],
+        0.014,
+        lambda x, y, z: ell(
+            x - s * 0.48, y - 0.207, z - 0.069, 0.243, 0.207, 0.311, 3.1
+        ),
+        gold,
+    )
+
+    def arm(x, y, z):
+        x = x * s
+        w = ell(
+            x - 0.811 + 0.28 * (y - 1.16) + 1.54 * np.maximum(y - 1.17, 0) ** 2,
+            y - 1.182,
+            z - 0.046 + 0.22 * (y - 1.16),
+            0.161,
+            0.386,
+            0.178,
+        )
+        w = mix(w, ell(x - 0.89, y - 0.914, z - 0.127, 0.155, 0.17, 0.172), 0.062)
+        for j in range(-1, 2):
+            w = mix(
+                w,
+                ell(
+                    x - 0.906,
+                    y - 0.815 - 0.022 * j * j,
+                    z - 0.123 - 0.098 * j,
+                    0.103,
+                    0.119,
+                    0.062,
+                ),
+                0.025,
+            )
+        return mix(w, ell(x - 0.845, y - 0.95, z - 0.266, 0.083, 0.113, 0.088), 0.036)
+
+    sculpt(
+        "arm" + str(s),
+        [min(0.35 * s, 1.16 * s), 0.63, -0.24],
+        [max(0.35 * s, 1.16 * s), 1.65, 0.44],
+        0.011,
+        arm,
+        gold,
+    )
+oval("mandarin", 0, 3.237, 0.006, 0.285, 0.197, 0.254, "ff9233")
+oval("stem", 0.008, 3.44, 0, 0.033, 0.068, 0.02, "847339", 0.15)
+oval("mouth", 0, 1.843, 0.003, 0.164, 0.011, 0.005, "b85a22", depth=surface)
+sculpt(
+    "belly",
+    [-0.96, 0.1, -0.75],
+    [0.96, 1.93, 0.75],
+    0.023,
+    lambda x, y, z: ell(
+        x / (1 - 0.31 * (y - 1.1)),
+        y - 1.137,
+        (z + 0.038) / (1 - 0.26 * (y - 1.1)),
+        0.751,
+        0.695,
+        0.591,
+    ),
+    gold,
+)
+
+
+def shorts(x, y, z):
+    z = z + 0.035
+    base = ell(x, y - 0.675, z, 0.876, 0.304, 0.665, 2.72)
+    leg = ell(abs(x) - 0.531, y - 0.49, z, 0.326, 0.273, 0.492, 3.42)
+    return -mix(-mix(base, leg, 0.081), 0.826 - y, 0.052)
+
+
+def cotton(x, y, z):
+    # 正面袋口沿裤身曲面走线
+    u = np.clip((0.815 - y) / 0.218, 0, 1)
+    d = np.hypot(abs(x) - (0.543 + 0.164 * u + 0.089 * u**2), y - (0.815 - 0.218 * u))
+    line = np.exp(-((d / 0.012) ** 2)) * (z > 0.055)
+    return rgb("df7946") * (1 - 0.22 * line[:, None])
+
+
+sculpt("shorts", [-0.97, 0.14, -0.8], [0.97, 0.9, 0.8], 0.011, shorts, cotton)
+sculpt(
+    "waist",
+    [-0.95, 0.68, -0.78],
+    [0.95, 0.96, 0.78],
+    0.012,
+    lambda x, y, z: ell(
+        (abs(x / 0.823) ** 2.72 + abs((z + 0.035) / 0.624) ** 2.72) ** (1 / 2.72)
+        - 0.978,
+        y - 0.815,
+        0,
+        0.038,
+        0.033,
+        1,
+    ),
+    "d7713f",
+)
+g["buffers"][0]["byteLength"] = len(b)
+j = json.dumps(g).encode()
+j += b" " * (-len(j) % 4)
+p.write_bytes(
+    struct.pack("<4sIII4s", b"glTF", 2, len(j) + len(b) + 28, len(j), b"JSON")
+    + j
+    + struct.pack("<I4s", len(b), b"BIN\0")
+    + b
+)
