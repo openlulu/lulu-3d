@@ -1,0 +1,144 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  width: min(1150px, 93%);
+  margin: auto;
+  background: #fffaf1;
+  color: #392b24;
+  font: 16px system-ui;
+}
+header,
+footer,
+#angles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 0;
+}
+strong {
+  letter-spacing: 0.14em;
+}
+strong::first-letter {
+  color: #f98627;
+}
+main {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  border-radius: 32px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #efe6d9;
+}
+section {
+  position: relative;
+  background: radial-gradient(#fff9df, #f7dfb7);
+}
+model-viewer {
+  width: 100%;
+  height: clamp(540px, 76vh, 840px);
+  --progress-bar-color: #f98627;
+}
+.stamp {
+  position: absolute;
+  left: 5%;
+  top: 6%;
+  font-weight: 850;
+  font-size: clamp(36px, 5vw, 74px);
+  letter-spacing: -0.065em;
+  pointer-events: none;
+}
+small {
+  display: block;
+  font-size: 12px;
+  color: #975325;
+  letter-spacing: 0.12em;
+}
+#angles {
+  position: absolute;
+  bottom: 3%;
+  width: 100%;
+  justify-content: center;
+  padding: 0;
+  gap: 6px;
+}
+button,
+a {
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+  border: 0;
+  font: inherit;
+  padding: 10px 18px;
+  background: #f8f3eb;
+  border-radius: 24px;
+}
+button:hover,
+a:hover,
+[aria-pressed="true"] {
+  background: #ffdbac;
+}
+aside {
+  padding: 10%;
+  align-self: center;
+}
+h1 {
+  margin: 12px 0 0;
+  font-size: 32px;
+}
+p,
+footer,
+label {
+  font-size: 14px;
+  color: #766555;
+}
+#clips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 26px 0;
+}
+#clips button:last-child {
+  grid-column: span 2;
+}
+input,
+#toggle {
+  width: 100%;
+  margin: 12px 0;
+  accent-color: #ce601b;
+}
+#toggle,
+header a {
+  background: #392b24;
+  color: white;
+}
+@media (max-width: 760px) {
+  main {
+    display: block;
+  }
+  model-viewer {
+    height: 52svh;
+    min-height: 340px;
+  }
+  aside {
+    padding: 22px;
+  }
+  button,
+  a {
+    font-size: 14px;
+    padding: 9px 14px;
+  }
+  .stamp {
+    font-size: 28px;
+  }
+  #clips {
+    margin: 14px 0;
+  }
+  h1 {
+    font-size: 23px;
+  }
+  header,
+  footer {
+    padding: 13px 0;
+  }
+}

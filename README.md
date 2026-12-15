@@ -1,23 +1,40 @@
-# 水豚噜噜 · 橘子装 V3
+# Lulu V3 · 全身绑定版
 
-![自然、半眯眼与露齿笑](expressions.png)
+[打开动作放映室](https://openlulu.github.io/lulu-3d/) · [下载 GLB](https://github.com/openlulu/lulu-3d/raw/main/site/assets/lulu.glb) · [表情](docs/expressions.png) · [四视图](docs/views.png)
 
-[下载 GLB](lulu.glb) · [四视图](views.png)
+![待机、原地走路、挥手和点头](docs/motion.png)
 
-用预览页的表情按钮查看自然、半眯眼和露齿笑，或播放三秒表情动画。拖动旋转，滚轮或双指缩放。下载项目后执行 `python3 offline.py` 即可生成单文件「查看噜噜.html」。网站部署需保留 index.html、viewer.js、viewer-LICENSE.txt、preview.png 和 lulu.glb。
+## 模型
 
-## 原片对照和调整
+保留 V3 橘子装的网格和 Squint、Smile 两组面部变形。21 个关节共用一套蒙皮，Y 轴向上、Z 轴向前。Root 下挂 Hips，躯干依次连接 Spine、Chest、Neck、Head。双臂由上臂、前臂和手掌组成，双腿由大腿、小腿和脚组成。耳朵和橘子跟随头部。手指随掌运动，无独立指骨。
 
-从 Lulu Media 的 22 条视频抽帧，参考 2026 年 9 月 25 日的正面站姿、9 月 4 日《吹哨》的转身和表情，以及 9 月 11 日、10 月 2 日的眼部近景。以 Lulu 6.7 的分层截面和贴面五官为参考。
+| 动作 | 时长 | 用途 |
+|---|---:|---|
+| Idle | 3.2 秒 | 呼吸、转头和耳朵轻动 |
+| Walk | 1.2 秒 | 原地循环，交替抬脚，根节点不前移 |
+| Wave | 2.4 秒 | 抬臂、屈肘、摆手 |
+| Nod | 1.8 秒 | 头颈点动，橘子跟随 |
+| Expressions | 3 秒 | 0、1、2 秒分别为自然、半眯眼和露齿笑 |
 
-1. 对照正面和侧面，调整眼间距与鼻梁，缩小耳廓、压扁橘子，保留绿色短梗。加宽腹部和短裤，压低脚掌，扩大站距。
-2. 按近景调整眼睑开合、虹膜和高光位置。为眼睛和嘴部加入两组变形目标。减淡嘴线并保留轻微起伏。
-3. 检查表情过渡和四视图，调整嘴与牙齿的衔接、手指间隔、裤脚收口和口袋凹线。
+## 工程与验证
 
-![正面、斜侧、侧面、背面](views.png)
+从项目根目录执行，使用 Python 3.12 和 Node.js 22。
 
-## 模型与重建
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+npm ci
+npm run build
+npm test
+npm run offline
+```
 
-GLB 内置 Expressions 动画，0 秒为自然，1 秒为半眯眼，2 秒为露齿笑，3 秒回到自然。Squint 和 Smile 以权重驱动面部各分件，建议两项权重之和不超过 1。身体保持站姿，未做全身骨骼绑定。背面与足底部分细节为估计。渲染图使用独立棚灯与地面，查看器中的色调会随环境变化。
+- src 包含几何生成和骨骼权重算法。site 包含网页、模型、封面及本地查看器依赖，根目录 index.html 为站点入口。
+- tests/model.mjs 使用 glTF Validator 与 Three.js 检查绑定姿势、权重归一化、表情、循环动作、足底接地和站点资源路径。每段取 61 帧。测试不覆盖任意自定义姿态下的穿模。
+- tools 包含离线打包与渲染工具。离线页为 dist/Lulu.html。另装 mitsuba 后可执行 `BAKE=dist npm test`，再用 `python tools/render.py 720 0.3 32 dist/wave.png 0 dist/Wave.bin` 渲染动作样帧。
+- docs 保存对照图与历史文件。造型依据 Lulu Media 原片与 Lulu 6.7，背面及足底部分形状为估计。
 
-使用 Python 3.12，安装 numpy、scipy、scikit-image 后运行 `python build.py`。另装 mitsuba 后可用 `python render.py 980 0.36 64 preview.png 0` 渲染。参数依次为图像边长、水平弧度、每像素采样数、输出路径和表情编号（0、1、2）。发布图片另经降噪和缩放。v1.sculta 仅保留旧版基础形体。
+## 发布
+
+GitHub Pages 从 main 根目录自动发布。提交前应重建并提交 site/assets/lulu.glb，Pages 直接使用该文件。站点与模型均采用相对路径。

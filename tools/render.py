@@ -1,7 +1,7 @@
 import mitsuba as mi, sys, numpy as np, struct, json, pathlib
 
 mi.set_variant("scalar_rgb")
-raw = pathlib.Path("lulu.glb").read_bytes()
+raw = pathlib.Path("site/assets/lulu.glb").read_bytes()
 end = 20 + struct.unpack_from("<I", raw, 12)[0]
 g = json.loads(raw[20:end])
 b = raw[end + 8 :]
@@ -55,7 +55,10 @@ scene = dict(
         ),
     ),
 )
+baked = open(sys.argv[6], "rb") if len(sys.argv) > 6 else None
 for node in g["nodes"]:
+    if "mesh" not in node:
+        continue
     m = g["meshes"][node["mesh"]]
     x, y, z, w = node.get("rotation", [0, 0, 0, 1])
     A = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
@@ -71,6 +74,13 @@ for node in g["nodes"]:
         v = v + min(state, 1) * read(target["POSITION"])
         normal = normal + min(state, 1) * read(target["NORMAL"])
     f = read(q["indices"])
+    if baked:
+        v = np.fromfile(baked, dtype="<f4", count=v.size).reshape(v.shape)
+        a1, a2, a3 = v[f].transpose(1, 0, 2)
+        normal = np.zeros_like(v)
+        for col in f.T:
+            np.add.at(normal, col, np.cross(a2 - a1, a3 - a1))
+        normal /= np.maximum(1e-10, np.linalg.norm(normal, axis=1)[:, None])
     c = np.array(
         g["materials"][q["material"]]["pbrMetallicRoughness"]["baseColorFactor"][:3]
     )

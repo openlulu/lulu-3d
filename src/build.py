@@ -3,7 +3,7 @@
 import numpy as np, struct, json, pathlib
 from skimage.measure import marching_cubes
 
-p = pathlib.Path("lulu.glb")
+p = pathlib.Path("site/assets/lulu.glb")
 g = dict(
     asset=dict(version="2.0"),
     scene=0,
@@ -423,6 +423,8 @@ g["animations"] = [
         ],
     )
 ]
+from skeleton import bind
+bind(g,b)
 g["buffers"][0]["byteLength"] = len(b)
 j = json.dumps(g).encode()
 j += b" " * (-len(j) % 4)

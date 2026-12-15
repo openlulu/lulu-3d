@@ -1,0 +1,13 @@
+{
+  "name": "openlulu-3d",
+  "private": true,
+  "scripts": {
+    "test": "node --check site/app.js && node tests/model.mjs",
+    "build": "python3 src/build.py",
+    "offline": "python3 tools/offline.py"
+  },
+  "devDependencies": {
+    "gltf-validator": "2.0.0-dev.3.10",
+    "three": "0.183.2"
+  }
+}
