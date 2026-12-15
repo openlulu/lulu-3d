@@ -39,4 +39,4 @@ npm run offline
 
 GitHub Pages 从 main 根目录自动发布。提交前应重建并提交 site/assets/lulu.glb，Pages 直接使用该文件。站点与模型均采用相对路径。
 
-本地完整校验使用 `sh ci/check.sh`。CI 工作流模板位于 ci/ci.yml，具有 Workflows 写权限后放入 .github/workflows/ci.yml 即可启用。当前 Pages 自动部署独立于该工作流。
+本地完整校验使用 `sh ci/check.sh`。GitHub Actions 工作流位于 `.github/workflows/ci.yml`，在推送到 main、提交拉取请求或手动触发时校验已提交的模型，重建并再次测试，随后上传 Lulu-offline 离线包。Pages 独立从 main 根目录发布，部署不以测试成功为前提。
