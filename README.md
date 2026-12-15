@@ -31,7 +31,7 @@ npm run offline
 ```
 
 - src 包含几何生成和骨骼权重算法。site 包含网页、模型、封面及本地查看器依赖，根目录 index.html 为站点入口。
-- tests/model.mjs 使用 glTF Validator 与 Three.js 检查绑定姿势、权重归一化、表情、循环动作、足底接地和站点资源路径。每段取 61 帧。测试不覆盖任意自定义姿态下的穿模。
+- tests/model.mjs 使用 glTF Validator 与 Three.js 检查绑定姿势、权重归一化、表情、循环动作、足底接地和站点资源路径。每段取 61 帧。tests/fit.mjs 复核裤身比例、脚距和动态穿插，tests/seam.mjs 对待机、行走和挥手各取 121 个时刻检查腰边接缝与布腹间距。测试不覆盖任意自定义姿态下的穿模。
 - tools 包含离线打包与渲染工具。离线页为 dist/Lulu.html。另装 mitsuba 后可执行 `BAKE=dist npm test`，再用 `python tools/render.py 720 0.3 32 dist/wave.png 0 dist/Wave.bin` 渲染动作样帧。
 - docs 保存对照图与历史文件。造型依据 Lulu Media 原片与 Lulu 6.7，背面及足底部分形状为估计。
 

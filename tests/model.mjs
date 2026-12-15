@@ -1,5 +1,8 @@
+import { seamTest } from "./seam.mjs";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { AnimationMixer, Vector3 } from "three";
+import { fit } from "./fit.mjs";
+import { createHash } from "node:crypto";
+import { AnimationMixer, LoopOnce, Vector3 } from "three";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import validator from "gltf-validator";
@@ -20,6 +23,7 @@ const { scene, animations } = await new GLTFLoader().parseAsync(
 const meshes = scene.children.filter((o) => o.isSkinnedMesh);
 assert.equal(meshes.length, scene.children.length - 1);
 assert.equal(meshes[0].skeleton.bones.length, 21);
+console.log({ errors: issues.numErrors, warnings: issues.numWarnings, joints: meshes[0].skeleton.bones.length });
 const point = new Vector3();
 scene.updateMatrixWorld(true);
 for (const mesh of meshes) {
@@ -37,8 +41,10 @@ assert.deepEqual(
 );
 const mixer = new AnimationMixer(scene);
 const feet = meshes.filter((m) => m.name.startsWith("foot"));
+const audit = fit(meshes, createHash("sha256").update(bytes).digest("hex"), !process.argv[2]);
 for (const clip of animations) {
-  const action = mixer.clipAction(clip).play();
+  const action = mixer.clipAction(clip).setLoop(LoopOnce, 1).play();
+  action.clampWhenFinished = true;
   let maxLift = 0,
     minFloor = Infinity;
   const rest = new Map();
@@ -69,6 +75,7 @@ for (const clip of animations) {
       return low;
     });
     assert.ok(Math.abs(Math.min(...floors)) < 0.002);
+    audit.sample(clip.name, frame, floors);
     minFloor = Math.min(minFloor, ...floors);
     maxLift = Math.max(maxLift, ...floors);
     if (
@@ -95,6 +102,9 @@ for (const clip of animations) {
   if (clip.name === "Walk") assert.ok(maxLift > 0.1);
   console.log(clip.name, { minFloor, maxLift, maxMove });
 }
+audit.finish();
+if (audit.thin || process.env.THIN === "1")
+  await seamTest(bytes);
 const html = fs.readFileSync("index.html", "utf8");
 for (const [, file] of html.matchAll(/(?:src|href|poster)="(site\/[^"]+)"/g))
   assert.ok(fs.existsSync(file), file);

@@ -50,9 +50,9 @@ def bind(g, b):
         bone("UpperArm" + side, "Chest", s * 0.724, 1.393, 0.015)
         bone("Forearm" + side, "UpperArm" + side, s * 0.868, 1.122, 0.05)
         bone("Hand" + side, "Forearm" + side, s * 0.916, 0.937, 0.13)
-        bone("Thigh" + side, "Hips", s * 0.564, 0.643)
-        bone("Shin" + side, "Thigh" + side, s * 0.564, 0.416)
-        bone("Foot" + side, "Shin" + side, s * 0.564, 0.184)
+        bone("Thigh" + side, "Hips", s * 0.612, 0.643)
+        bone("Shin" + side, "Thigh" + side, s * 0.612, 0.416)
+        bone("Foot" + side, "Shin" + side, s * 0.612, 0.184)
     g["scenes"][0]["nodes"].append(start)
     mats = np.tile(np.eye(4), (len(pivots), 1, 1))
     mats[:, 3, :3] = -np.array(list(pivots.values()))
@@ -105,7 +105,12 @@ def bind(g, b):
                 ("Hand" + side, hand),
             )
         elif name.startswith("foot"):
-            assign(("Foot" + side, 1))
+            # Keep the sole level, but let the upper foot bend with the trouser leg.
+            bend = smooth(0.14, 0.31)
+            leg = bend * (1 - smooth(0.24, 0.706))
+            shin = leg * (1 - smooth(0.22, 0.46)) * 0.56
+            assign(("Foot" + side, 1 - bend), ("Hips", bend - leg),
+                   ("Thigh" + side, leg - shin), ("Shin" + side, shin))
         elif name == "belly":
             a1 = smooth(0.77, 1.09)
             a2 = smooth(1.1, 1.38)
@@ -113,6 +118,11 @@ def bind(g, b):
         elif name == "shorts":
             leg = (1 - smooth(0.24, 0.706)) * np.clip((abs(x) - 0.08) / 0.32, 0, 1)
             shin = leg * (1 - smooth(0.22, 0.46)) * 0.56
+            # Limit rotation at the projecting hem to keep the heel visible.
+            t = np.clip((abs(z + 0.035) - 0.035) / 0.25, 0, 1)
+            support = 1 - 0.53 * t*t*(3 - 2*t) * (1 - smooth(0.28, 0.51))
+            leg *= support
+            shin *= support
             assign(
                 ("Hips", 1 - leg),
                 ("ThighL", (leg - shin) * (x > 0)),
@@ -120,8 +130,13 @@ def bind(g, b):
                 ("ShinL", shin),
             )
             joints[(x < 0) & (shin > 0), 3] = idx("ShinR")
+            upper = y > 0.77
+            weights[upper, 1] = smooth(0.77, 1.09)[upper]
+            weights[upper, 0] = 1 - weights[upper, 1]
+            joints[upper, 1] = idx("Spine")
         elif name == "waist":
-            assign(("Hips", 1))
+            spine = smooth(0.77, 1.09)
+            assign(("Hips", 1 - spine), ("Spine", spine))
         elif name.startswith(("inner", "ear")):
             assign(("Ear" + side, 1))
         elif name in ("stem", "mandarin"):
@@ -198,7 +213,7 @@ def bind(g, b):
                 track(
                     "Thigh" + side,
                     "translation",
-                    np.column_stack([s * 0.564 + time * 0, -0.077 + dy, time * 0]),
+                    np.column_stack([s * 0.612 + time * 0, -0.077 + dy, time * 0]),
                 )
                 rotate("UpperArm" + side, 24 * s * swing, z=s * 5)
                 rotate("Forearm" + side, -8 - 7 * s * swing)

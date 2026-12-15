@@ -55,8 +55,9 @@ def normals(v, f):
     return n
 
 
-def add(name, v, f, c):
-    n = normals(v, f)
+def add(name, v, f, c, n=None):
+    if n is None:
+        n = normals(v, f)
     k = len(g["nodes"])
     at = dict(POSITION=acc(v), NORMAL=acc(n))
     if callable(c):
@@ -92,10 +93,13 @@ def ell(x, y, z, a, b, c, r=2):
     )
 
 
-def sculpt(name, lo, hi, h, fn, c):
+def sculpt(name, lo, hi, h, fn, c, shape=None):
     xyz = np.ogrid[tuple(slice(a, d, h) for a, d in zip(lo, hi))]
     v, f, _, _ = marching_cubes(fn(*xyz), 0, allow_degenerate=False)
-    add(name, (v * h + lo).astype("f"), f, c)
+    v = (v * h + lo).astype("f")
+    if shape:
+        shape(v)
+    add(name, v, f, c)
 
 
 gold = "ffd56a"
@@ -285,11 +289,11 @@ for s in [-1, 1]:
     eye("spark", 0.401 + s * 0.037, 2.72, 0.025, 0.019, 0.019, 0.002, "ffffff")
     sculpt(
         "foot" + str(s),
-        [s * 0.564 - 0.31, -0.08, -0.32],
-        [s * 0.564 + 0.31, 0.56, 0.564],
+        [s * 0.612 - 0.31, -0.08, -0.32],
+        [s * 0.612 + 0.31, 0.56, 0.564],
         0.014,
         lambda x, y, z: ell(
-            x - s * 0.564, y - 0.184, z - 0.069, 0.247, 0.184, 0.316, 2.85
+            x - s * 0.612, y - 0.184, z - 0.069, 0.247, 0.184, 0.316, 2.85
         ),
         gold,
     )
@@ -333,34 +337,57 @@ oval("stem", 0.008, 3.438, 0, 0.029, 0.071, 0.026, "749343", 0.22)
 oval("mouth", 0, 1.818, 0.002, 0.18, 0.008, 0.003, "c56a20", depth=surface)
 oval("smile", 0, 1.865, 0.003, 0.205, 0.084, 0.008, "3a161d", depth=surface)
 oval("tooth", 0, 1.922, 0.013, 0.137, 0.022, 0.004, "fff7ee", depth=surface)
-sculpt(
-    "belly",
-    [-0.96, 0.1, -0.75],
-    [0.96, 1.93, 0.75],
-    0.023,
-    lambda x, y, z: ell(
+def belly(x, y, z):
+    return ell(
         x / (1 - 0.31 * (y - 1.1)),
         y - 1.137,
         (z + 0.038) / (1 - 0.26 * (y - 1.1)),
         0.801,
         0.695,
         0.613,
-    ),
-    gold,
-)
+    )
+
+
+# Shape the sagittal profile before computing normals. The two surfaces
+# retain their own edge roll, vertex layout and lateral measurements.
+def depth_profile(v, knots):
+    _, y, z = v.T
+    heights, gains = np.array(knots).T
+    scale = CubicSpline(heights, gains, bc_type="clamped")
+    z += (z + 0.038) * scale(np.clip(y, heights[0], heights[-1]))
+
+
+def round_abdomen(v):
+    depth_profile(v, [
+        (0.58, 0), (0.72, 0.047), (0.80, 0.092), (0.818, 0.089), (0.85, 0.068),
+        (0.90, 0.035), (1.00, 0.004), (1.13, 0),
+    ])
+
+
+sculpt("belly", [-0.96, 0.1, -0.75], [0.96, 1.93, 0.75], 0.023, belly, gold, round_abdomen)
+
+
+def rim(x):
+    return 0.818 + 0.025 * (x / 0.79) ** 2
 
 
 def shorts(x, y, z):
     z = z + 0.035
-    base = ell(x, y - 0.675, z, 0.921, 0.321, 0.678, 2.6)
+    base = ell(x, y - 0.675, z, 0.876, 0.321, 0.678, 2.6)
     leg = ell(
-        abs(x) - 0.56, y - 0.465 + 0.10 * (abs(x) - 0.554), z, 0.344, 0.282, 0.522, 3.12
+        abs(x) - 0.597, y - 0.473 + 0.17 * (abs(x) - 0.597), z, 0.278, 0.282, 0.522, 3.12
     )
     u = np.clip((0.815 - y) / 0.218, 0, 1)
     d = np.hypot(abs(x) - (0.543 + 0.164 * u + 0.089 * u**2), y - (0.815 - 0.218 * u))
-    welt = 0.007 * np.exp(-((d / 0.016) ** 2)) * np.clip(z * 6, 0, 1)
-    cuff = 0.005 * np.exp(-(((y - 0.249 + 0.10 * (abs(x) - 0.554)) / 0.013) ** 2))
-    return -mix(-mix(base, leg, 0.098), 0.826 - y, 0.052) + welt + cuff
+    welt = 0.004 * np.exp(-((d / 0.016) ** 2)) * np.clip(z * 6, 0, 1)
+    cuff = 0.005 * np.exp(-(((y - 0.257 + 0.17 * (abs(x) - 0.597)) / 0.013) ** 2))
+    # Soften only the inner corners of the crotch.
+    inner = np.clip((0.48 - abs(x)) / 0.20, 0, 1) * np.clip((0.52 - y) / 0.15, 0, 1)
+    cloth = mix(base, leg, 0.098 + 0.093 * inner) + welt + cuff
+    # Follow the unchanged abdomen up to a thin rolled-off edge.
+    t = np.clip((y - 0.60) / (rim(x) - 0.60), 0, 1)
+    cloth += t*t*(3 - 2*t) * (belly(x, rim(x), z - 0.035) - 0.011 - cloth)
+    return -mix(-cloth, rim(x) - y, 0.014)
 
 
 def cotton(x, y, z):
@@ -368,25 +395,34 @@ def cotton(x, y, z):
     u = np.clip((0.815 - y) / 0.218, 0, 1)
     d = np.hypot(abs(x) - (0.543 + 0.164 * u + 0.089 * u**2), y - (0.815 - 0.218 * u))
     line = np.exp(-((d / 0.012) ** 2)) * (z > 0.055)
-    return rgb("df7946") * (1 - 0.22 * line[:, None])
+    return rgb("df7946") * (1 - 0.13 * line[:, None])
 
 
-sculpt("shorts", [-0.97, 0.09, -0.8], [0.97, 0.9, 0.8], 0.014, shorts, cotton)
-sculpt(
-    "waist",
-    [-0.95, 0.68, -0.78],
-    [0.95, 0.96, 0.78],
-    0.012,
-    lambda x, y, z: ell(
-        (abs(x / 0.877) ** 2.6 + abs((z + 0.035) / 0.646) ** 2.6) ** (1 / 2.6) - 0.978,
-        y - 0.815,
-        0,
-        0.028,
-        0.022,
-        1,
-    ),
-    "d7713f",
-)
+def trousers():
+    # Split a single surface for the named waistband, sharing seam normals.
+    h = 0.01361
+    lo = [-0.97992, 0.09, -0.8]
+    xyz = np.ogrid[-0.97992:0.97992:h, 0.09:0.9:h, -0.8:0.8:h]
+    v, f, _, _ = marching_cubes(shorts(*xyz), 0, allow_degenerate=False)
+    v = (v * h + lo).astype("f")
+    # Ease the hip into the lower abdomen, leaving the cuffs untouched.
+    depth_profile(v, [
+        (0.45, 0), (0.50, -0.017), (0.55, -0.045), (0.60, -0.056),
+        (0.62, -0.052), (0.65, -0.032), (0.70, 0.013), (0.75, 0.053),
+        (0.79, 0.068), (0.82, 0.074), (0.85, 0.074),
+    ])
+    n = normals(v, f)
+    x, y, z = v.T
+    edge = rim(x) - y
+    band = edge[f].mean(axis=1) < 0.025
+    color = cotton(x, y, z)
+    color += np.clip((0.024 - edge) / 0.016, 0, 1)[:, None] * (rgb("e88450") - color)
+    for name, faces in [("shorts", f[~band]), ("waist", f[band])]:
+        ids, indices = np.unique(faces.ravel(), return_inverse=True)
+        add(name, v[ids], indices.reshape(-1, 3), lambda *_: color[ids], n[ids])
+
+
+trousers()
 
 
 # 一条可定位的表情轨道，0 秒自然，1 秒半眯，2 秒露齿笑。
