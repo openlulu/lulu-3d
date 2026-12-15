@@ -18,7 +18,7 @@ for file in ["vendor/viewer.js", "app.js"]:
         ">\n" + read(file).replace("</script>", r"<\/script>") + "\n",
     )
 html = html.replace(
-    '<link rel="stylesheet" href="site/style.css">',
+    '<link rel="stylesheet" href="site/style.css" />',
     "<style>" + read("style.css") + "</style>",
 )
 Path("dist").mkdir(exist_ok=True)
